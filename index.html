@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VetRepo · Shared vet case and treatment repository</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+<style type="text/tailwindcss">
+  @theme {
+    --color-brand: #0F766E;
+    --color-brand-dark: #115E59;
+    --color-brand-50: #F0FDFA;
+    --color-brand-100: #CCFBF1;
+    --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  }
+</style>
+<style>
+  body { background: #F7FAF9; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { scrollbar-width: none; }
+  .listening { animation: pulse 1.2s infinite; background: #E11D48 !important; color: #fff !important; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(225,29,72,.45); } 50% { box-shadow: 0 0 0 10px rgba(225,29,72,0); } }
+  .fade-in { animation: fade .25s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  [data-lucide] { width: 1.15em; height: 1.15em; }
+</style>
+</head>
+<body class="font-sans text-slate-900 antialiased min-h-screen">
+
+<div id="app"></div>
+<div id="toast" class="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 hidden max-w-sm w-[90%] rounded-2xl bg-slate-900 text-white text-sm px-4 py-3 shadow-lg text-center"></div>
+
+<script>
+/* =========================================================
+   VetRepo prototype — all data lives in localStorage.
+   Passwords are stored in plain text here: prototype only.
+   ========================================================= */
+
+const KEY = 'vetrepo_v1';
+const STATUSES = ['5th-year student', 'Final-year student', 'Recent graduate', 'Qualified doctor'];
+const SPECIES = ['Dog', 'Cat', 'Goat', 'Sheep', 'Cattle', 'Pig', 'Rabbit', 'Poultry', 'Other'];
+const OUTCOMES = ['Recovered', 'No change', 'Relapsed', 'Died', "Treatment didn't work"];
+const MM = ['Pink (normal)', 'Pale', 'Icteric (yellow)', 'Cyanotic (blue)', 'Congested (brick red)', 'Hyperaemic'];
+const ROUTES = ['IM', 'IV', 'SC', 'PO', 'Topical', 'Intramammary', 'Other'];
+
+// Sample approved registration numbers (would come from the school/VCN list in the real app)
+const APPROVED = [
+  'VCN/2019/4471', 'UNN/VM/2021/014', 'UNN/VM/2022/031',
+  'UNN/VM/2021/022', 'UNN/VM/2021/047', 'UNN/VM/2022/005', 'UNN/VM/2022/018'
+];
+
+function seed() {
+  return {
+    version: 1,
+    session: null,
+    users: [
+      { id: 'u1', name: 'Dr. Adaeze Okafor', email: 'adaeze@vetrepo.ng', reg: 'VCN/2019/4471', password: 'vet123', status: 'Qualified doctor' },
+      { id: 'u2', name: 'Chidi Eze', email: 'chidi@vetrepo.ng', reg: 'UNN/VM/2021/014', password: 'vet123', status: 'Final-year student' },
+      { id: 'u3', name: 'Ngozi Umeh', email: 'ngozi@vetrepo.ng', reg: 'UNN/VM/2022/031', password: 'vet123', status: '5th-year student' }
+    ],
+    cases: [
+      {
+        id: 'c1', sample: true, ownerId: 'u1', createdAt: '2026-12-02T10:00:00Z',
+        caseName: 'Anorexia, pale MM and heavy tick load in a Boerboel',
+        animalName: 'Rex', species: 'Dog', breed: 'Boerboel', age: '3 years', sex: 'Male', weight: '32',
+        clientName: 'Mr. Nnamdi Obi', date: '2026-12-02', state: 'Enugu', lga: 'Nsukka',
+        complaint: 'Not eating for 4 days, weakness and lethargy.',
+        history: 'Not dewormed in 6 months. Kept in a compound with heavy tick infestation. No previous illness. Vaccinated last year.',
+        temp: '40.6', hr: '130', pulse: '128', rr: '36', mm: 'Pale', crt: '> 2 s', hydration: 'About 6% dehydrated',
+        ectoparasites: 'Ticks (Rhipicephalus sanguineus)',
+        tests: 'Thin blood smear (Giemsa): Babesia canis piroplasms seen. PCV 18%.',
+        tentative: 'Canine babesiosis',
+        differentials: 'Ehrlichiosis, trypanosomosis, hepatozoonosis',
+        treatments: [
+          { drug: 'Diminazene aceturate', dose: '3.5', route: 'IM', frequency: 'Once', duration: 'Single dose' },
+          { drug: 'Doxycycline', dose: '10', route: 'PO', frequency: 'q24h', duration: '28 days' },
+          { drug: "Lactated Ringer's solution", dose: '', route: 'IV', frequency: 'To correct dehydration', duration: '2 days' }
+        ],
+        outcome: 'Recovered', outcomeNotes: 'Eating by day 3. PCV 27% at 2-week recheck. Owner advised on monthly tick control.',
+        comments: [
+          { id: 'cm1', userId: 'u2', text: 'We saw something very similar in a Rottweiler last month. Imidocarb was used instead of diminazene and it also recovered.', at: '2026-12-04T09:12:00Z' }
+        ]
+      },
+      {
+        id: 'c2', sample: true, ownerId: 'u2', createdAt: '2026-12-06T13:30:00Z',
+        caseName: 'Sneezing and eye discharge in a kitten',
+        animalName: 'Mimi', species: 'Cat', breed: 'Domestic short hair', age: '4 months', sex: 'Female', weight: '1.2',
+        clientName: 'Mrs. Ifeoma Nwosu', date: '2026-12-06', state: 'Enugu', lga: 'Enugu North',
+        complaint: 'Sneezing, ocular and nasal discharge, reduced appetite for 3 days.',
+        history: 'Recently adopted from a litter. Littermate has similar signs. Not vaccinated.',
+        temp: '39.8', hr: '200', pulse: '196', rr: '40', mm: 'Pink (normal)', crt: '< 2 s', hydration: 'Normal',
+        ectoparasites: 'Fleas (Ctenocephalides felis)',
+        tests: 'None. Clinical diagnosis.',
+        tentative: 'Feline upper respiratory tract infection (suspected feline herpesvirus / calicivirus)',
+        differentials: 'Chlamydiosis, bordetellosis',
+        treatments: [
+          { drug: 'Amoxicillin-clavulanate', dose: '12.5', route: 'PO', frequency: 'q12h', duration: '7 days' },
+          { drug: 'Saline eye and nose cleaning', dose: '', route: 'Topical', frequency: 'q8h', duration: '7 days' }
+        ],
+        outcome: 'Recovered', outcomeNotes: 'Discharge cleared by day 6. Vaccination schedule started after recovery.',
+        comments: []
+      },
+      {
+        id: 'c3', sample: true, ownerId: 'u3', createdAt: '2026-12-09T08:45:00Z',
+        caseName: 'Diarrhoea, weight loss and bottle jaw in a WAD goat',
+        animalName: 'Nne', species: 'Goat', breed: 'West African Dwarf', age: '1.5 years', sex: 'Female', weight: '14',
+        clientName: 'Mr. Emeka Agu', date: '2026-12-09', state: 'Anambra', lga: 'Awka South',
+        complaint: 'Progressive weight loss, diarrhoea and swelling under the jaw.',
+        history: 'Grazes on communal pasture with the rest of the flock. Last deworming over 4 months ago. Two other goats losing weight.',
+        temp: '39.2', hr: '96', pulse: '94', rr: '28', mm: 'Pale', crt: '2 s', hydration: 'Mildly dehydrated',
+        ectoparasites: 'None',
+        tests: 'Faecal flotation: strongyle-type eggs, heavy load. PCV 16%.',
+        tentative: 'Haemonchosis',
+        differentials: 'Fasciolosis, coccidiosis, trypanosomosis',
+        treatments: [
+          { drug: 'Albendazole', dose: '10', route: 'PO', frequency: 'Once', duration: 'Repeat in 21 days' },
+          { drug: 'Vitamin B complex', dose: '', route: 'IM', frequency: 'q24h', duration: '3 days' }
+        ],
+        outcome: 'Relapsed', outcomeNotes: 'Improved after first dose, but signs returned after 5 weeks. Likely reinfection from the same pasture. Whole-flock deworming advised.',
+        comments: []
+      }
+    ],
+    posts: [
+      {
+        id: 'p1', userId: 'u3', species: 'Poultry', at: '2026-12-10T16:00:00Z',
+        title: 'Twisted necks and green droppings in a backyard flock',
+        body: 'Village chickens, about 30 birds. 5 died in 2 days. Torticollis in some, green diarrhoea, reduced feed intake. Not vaccinated. Has anyone handled something like this?',
+        replies: [
+          { id: 'r1', userId: 'u1', text: 'Think Newcastle disease first. Isolate sick birds, collect samples for confirmation, and vaccinate the healthy ones. Please log it here once you have an outcome.', at: '2026-12-10T18:20:00Z' }
+        ]
+      }
+    ],
+    messages: [
+      { id: 'm1', from: 'u2', to: 'u1', text: 'Good evening Doctor. On the Boerboel babesiosis case, did you repeat the smear before discharge?', at: '2026-12-05T19:00:00Z' },
+      { id: 'm2', from: 'u1', to: 'u2', text: 'Yes, at the 2-week recheck. No piroplasms seen and PCV was 27%.', at: '2026-12-05T19:30:00Z' }
+    ]
+  };
+}
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && d.version === 1) return d;
+  } catch (e) {}
+  return seed();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
+
+let db = load();
+let view = 'dashboard', viewArg = null;
+let authMode = 'login';
+let filterSpecies = 'All', searchText = '';
+let activeField = null;
+let chatWith = null;
+let openReplies = {};
+let askLog = [];
+
+/* ---------- helpers ---------- */
+const $ = (s) => document.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const me = () => db.users.find(u => u.id === db.session);
+const userById = (id) => db.users.find(u => u.id === id) || { name: 'Unknown vet', status: '' };
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtDate(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  if (isNaN(d)) return esc(s);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function fmtTime(s) {
+  const d = new Date(s);
+  return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+function initials(name) {
+  return name.replace(/^Dr\.?\s*/i, '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+}
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), 3200);
+}
+function icons() { if (window.lucide) lucide.createIcons(); }
+
+const speciesIcon = (sp) => ({ Dog: 'dog', Cat: 'cat', Rabbit: 'rabbit', Poultry: 'bird' }[sp] || 'paw-print');
+
+function outcomeBadge(o) {
+  const map = {
+    'Recovered': 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    'No change': 'bg-slate-100 text-slate-700 ring-slate-200',
+    'Relapsed': 'bg-amber-50 text-amber-800 ring-amber-200',
+    'Died': 'bg-rose-50 text-rose-700 ring-rose-200',
+    "Treatment didn't work": 'bg-orange-50 text-orange-700 ring-orange-200'
+  };
+  return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${map[o] || map['No change']}">${esc(o)}</span>`;
+}
+function statusChip(s) {
+  const doc = s === 'Qualified doctor';
+  return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${doc ? 'bg-brand-100 text-brand-dark' : 'bg-slate-100 text-slate-600'}">${doc ? '<i data-lucide="badge-check"></i>' : '<i data-lucide="graduation-cap"></i>'}${esc(s)}</span>`;
+}
+
+/* ---------- vet-themed SVG touches ---------- */
+function logoSvg(size = 36) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">
+    <ellipse cx="13" cy="9" rx="4" ry="8.5" fill="#0F766E" transform="rotate(-14 13 9)"/>
+    <ellipse cx="27" cy="9" rx="4" ry="8.5" fill="#0F766E" transform="rotate(14 27 9)"/>
+    <ellipse cx="13" cy="9.5" rx="1.7" ry="5.2" fill="#99F6E4" transform="rotate(-14 13 9)"/>
+    <ellipse cx="27" cy="9.5" rx="1.7" ry="5.2" fill="#99F6E4" transform="rotate(14 27 9)"/>
+    <circle cx="20" cy="25" r="12.5" fill="#0F766E"/>
+    <ellipse cx="20" cy="29" rx="4.6" ry="3.6" fill="#fff"/>
+    <circle cx="14.6" cy="23.6" r="2" fill="#fff"/><circle cx="18.1" cy="20.2" r="2" fill="#fff"/>
+    <circle cx="21.9" cy="20.2" r="2" fill="#fff"/><circle cx="25.4" cy="23.6" r="2" fill="#fff"/>
+    <g stroke="#0F766E" stroke-width="1.3" stroke-linecap="round">
+      <line x1="7" y1="25" x2="0.8" y2="23"/><line x1="7" y1="28" x2="0.8" y2="29.5"/>
+      <line x1="33" y1="25" x2="39.2" y2="23"/><line x1="33" y1="28" x2="39.2" y2="29.5"/>
+    </g></svg>`;
+}
+function whiskers(cls = '') {
+  return `<svg class="${cls}" width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><g stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"><path d="M1 3 Q8 5 13 7"/><path d="M1 11 Q8 9 13 7"/><path d="M27 3 Q20 5 15 7"/><path d="M27 11 Q20 9 15 7"/></g></svg>`;
+}
+function pawTrail() {
+  const paw = (x, y, r) => `<g transform="translate(${x} ${y}) rotate(${r})" fill="#99F6E4"><ellipse cx="0" cy="4" rx="5" ry="4"/><circle cx="-5" cy="-2" r="2.2"/><circle cx="-1.8" cy="-5.5" r="2.2"/><circle cx="1.8" cy="-5.5" r="2.2"/><circle cx="5" cy="-2" r="2.2"/></g>`;
+  return `<svg width="160" height="56" viewBox="0 0 160 56" aria-hidden="true">${paw(18, 40, -20)}${paw(52, 22, 10)}${paw(88, 38, -15)}${paw(122, 20, 15)}</svg>`;
+}
+function sectionTitle(icon, text, sub = '') {
+  return `<div class="flex items-center gap-2 mb-3"><span class="grid place-items-center w-8 h-8 rounded-xl bg-brand-50 text-brand"><i data-lucide="${icon}"></i></span>
+    <div><h3 class="font-extrabold text-slate-900 leading-tight">${text}</h3>${sub ? `<p class="text-xs text-slate-500">${sub}</p>` : ''}</div>
+    ${whiskers('ml-auto text-brand-100')}</div>`;
+}
+function emptyState(title, text, btn = '') {
+  return `<div class="text-center py-12 px-6 rounded-3xl bg-white border border-dashed border-slate-200">
+    <div class="flex justify-center mb-3">${pawTrail()}</div>
+    <h3 class="font-extrabold text-lg">${title}</h3><p class="text-slate-500 text-sm mt-1 max-w-sm mx-auto">${text}</p>${btn}</div>`;
+}
+
+const inputCls = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[15px] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand';
+const btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-brand hover:bg-brand-dark text-white font-bold px-4 py-2.5 transition';
+const btnGhost = 'inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold px-4 py-2.5 ring-1 ring-slate-200 transition';
+const card = 'rounded-3xl bg-white border border-slate-100 shadow-sm';
+
+/* ---------- navigation ---------- */
+function go(v, arg = null) {
+  view = v; viewArg = arg;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  const app = $('#app');
+  if (!me()) { app.innerHTML = renderAuth(); icons(); return; }
+  const views = { dashboard: renderDashboard, log: renderLog, case: renderCase, ask: renderAsk, community: renderCommunity, messages: renderMessages, profile: renderProfile };
+  app.innerHTML = renderNav() + `<main class="max-w-6xl mx-auto px-4 pt-5 pb-28 fade-in">${(views[view] || renderDashboard)()}</main>`;
+  icons();
+  if (view === 'dashboard') renderGrid();
+  if (view === 'ask') scrollAsk();
+  if (view === 'messages') { const t = $('#thread'); if (t) t.scrollTop = t.scrollHeight; }
+}
+
+function renderNav() {
+  const u = me();
+  const unread = 0;
+  const items = [
+    ['dashboard', 'Dashboard', 'layout-dashboard'],
+    ['log', 'Log a Case', 'clipboard-plus'],
+    ['ask', 'Ask VetRepo', 'sparkles'],
+    ['community', 'Community', 'users'],
+    ['messages', 'Messages', 'message-circle'],
+    ['profile', 'Profile', 'user']
+  ];
+  return `<header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-100">
+    <div class="max-w-6xl mx-auto px-4 h-14 flex items-center gap-2">
+      <button onclick="go('dashboard')" class="flex items-center gap-2">${logoSvg(34)}<span class="font-extrabold text-xl tracking-tight">Vet<span class="text-brand">Repo</span></span></button>
+      <button onclick="go('profile')" class="ml-auto flex items-center gap-2" title="Profile">
+        <span class="hidden sm:block text-right leading-tight"><span class="block text-sm font-bold">${esc(u.name)}</span><span class="block text-[11px] text-slate-500">${esc(u.status)}</span></span>
+        <span class="grid place-items-center w-9 h-9 rounded-full bg-brand text-white text-sm font-extrabold">${initials(u.name)}</span>
+      </button>
+    </div>
+    <nav class="max-w-6xl mx-auto px-3 pb-2 flex gap-1 overflow-x-auto no-scrollbar">
+      ${items.map(([k, label, ic]) => `<button onclick="${k === 'messages' ? 'chatWith=null;' : ''}go('${k}')" class="shrink-0 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${view === k || (k === 'dashboard' && view === 'case') ? 'bg-brand text-white' : 'text-slate-600 hover:bg-brand-50 hover:text-brand'}"><i data-lucide="${ic}"></i>${label}</button>`).join('')}
+    </nav>
+  </header>`;
+}
+
+/* ---------- 1. auth ---------- */
+function renderAuth() {
+  const unused = APPROVED.filter(r => !db.users.some(u => u.reg === r));
+  const login = authMode === 'login';
+  return `<div class="min-h-screen grid lg:grid-cols-2">
+    <section class="hidden lg:flex flex-col justify-between p-12 bg-brand text-white relative overflow-hidden">
+      <div class="flex items-center gap-3"><span class="bg-white rounded-2xl p-1.5">${logoSvg(40)}</span><span class="font-extrabold text-2xl">VetRepo</span></div>
+      <div>
+        <h1 class="text-4xl font-extrabold leading-tight">Real cases.<br>Real treatments.<br>Shared by vets.</h1>
+        <p class="mt-4 text-brand-100 text-lg max-w-md">A case and treatment repository for vet students and vets in Nigeria. See what colleagues actually did in similar cases, and who to ask.</p>
+      </div>
+      <div class="flex gap-6 text-brand-100 text-sm"><span class="flex items-center gap-2"><i data-lucide="stethoscope"></i>Logged by vets</span><span class="flex items-center gap-2"><i data-lucide="shield-check"></i>Verified sign-up</span><span class="flex items-center gap-2"><i data-lucide="paw-print"></i>Every species</span></div>
+      <i data-lucide="paw-print" class="absolute -right-10 -bottom-10 opacity-10" style="width:260px;height:260px"></i>
+    </section>
+    <section class="flex items-center justify-center p-5">
+      <div class="w-full max-w-md">
+        <div class="lg:hidden flex flex-col items-center mb-6">${logoSvg(56)}<h1 class="font-extrabold text-2xl mt-2">Vet<span class="text-brand">Repo</span></h1><p class="text-slate-500 text-sm">Real cases. Real treatments. Shared by vets.</p></div>
+        <div class="${card} p-6">
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 mb-5">
+            <button onclick="authMode='login';render()" class="rounded-lg py-2 font-bold text-sm ${login ? 'bg-white shadow-sm text-brand' : 'text-slate-500'}">Log in</button>
+            <button onclick="authMode='signup';render()" class="rounded-lg py-2 font-bold text-sm ${!login ? 'bg-white shadow-sm text-brand' : 'text-slate-500'}">Sign up</button>
+          </div>
+          <div id="authError" class="hidden mb-4 rounded-xl bg-rose-50 text-rose-700 text-sm font-semibold px-3 py-2.5 ring-1 ring-rose-200"></div>
+          ${login ? `
+          <form onsubmit="doLogin(event)" class="space-y-3">
+            <label class="block"><span class="text-sm font-bold text-slate-700">Email</span><input name="email" type="email" required class="${inputCls} mt-1" placeholder="you@example.com"></label>
+            <label class="block"><span class="text-sm font-bold text-slate-700">Password</span><input name="password" type="password" required class="${inputCls} mt-1" placeholder="Your password"></label>
+            <div class="text-right"><button type="button" onclick="forgotPassword()" class="text-sm font-bold text-brand hover:underline">Forgot password?</button></div>
+            <button class="${btnPrimary} w-full"><i data-lucide="log-in"></i>Log in</button>
+          </form>
+          <p class="text-xs text-slate-500 mt-4 bg-brand-50 rounded-xl p-3"><b>Demo login:</b> adaeze@vetrepo.ng · password <b>vet123</b></p>` : `
+          <form onsubmit="doSignup(event)" class="space-y-3">
+            <label class="block"><span class="text-sm font-bold text-slate-700">Full name</span><input name="name" required class="${inputCls} mt-1" placeholder="e.g. Chinedu Okeke"></label>
+            <label class="block"><span class="text-sm font-bold text-slate-700">Email</span><input name="email" type="email" required class="${inputCls} mt-1" placeholder="you@example.com"></label>
+            <label class="block"><span class="text-sm font-bold text-slate-700">Registration number</span><input name="reg" required class="${inputCls} mt-1 uppercase" placeholder="e.g. UNN/VM/2021/022"><span class="text-xs text-slate-500">Student reg number, or VCN number for qualified doctors</span></label>
+            <label class="block"><span class="text-sm font-bold text-slate-700">Status</span><select name="status" required class="${inputCls} mt-1"><option value="">Select your status</option>${STATUSES.map(s => `<option>${s}</option>`).join('')}</select></label>
+            <label class="block"><span class="text-sm font-bold text-slate-700">Password</span><input name="password" type="password" minlength="6" required class="${inputCls} mt-1" placeholder="At least 6 characters"></label>
+            <button class="${btnPrimary} w-full"><i data-lucide="shield-check"></i>Create account</button>
+          </form>
+          <p class="text-xs text-slate-500 mt-4 bg-brand-50 rounded-xl p-3"><b>Demo approved numbers:</b> ${unused.length ? unused.map(esc).join(', ') : 'all used. Reset demo data from Profile.'}</p>`}
+        </div>
+      </div>
+    </section>
+  </div>`;
+}
+function authError(msg) { const e = $('#authError'); e.textContent = msg; e.classList.remove('hidden'); }
+function doLogin(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const email = f.get('email').trim().toLowerCase();
+  const u = db.users.find(x => x.email.toLowerCase() === email && x.password === f.get('password'));
+  if (!u) return authError('Email or password is incorrect.');
+  db.session = u.id; save(); go('dashboard');
+}
+function doSignup(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const reg = f.get('reg').trim().toUpperCase().replace(/\s+/g, '');
+  const email = f.get('email').trim().toLowerCase();
+  if (!APPROVED.includes(reg)) return authError('Registration number not approved. Contact the VetRepo admin if you think this is a mistake.');
+  if (db.users.some(u => u.reg === reg)) return authError('This registration number already has an account.');
+  if (db.users.some(u => u.email.toLowerCase() === email)) return authError('An account with this email already exists.');
+  const u = { id: uid(), name: f.get('name').trim(), email, reg, password: f.get('password'), status: f.get('status') };
+  db.users.push(u); db.session = u.id; save();
+  toast('Welcome to VetRepo, ' + u.name.split(' ')[0] + '!');
+  go('dashboard');
+}
+function forgotPassword() {
+  const email = document.querySelector('input[name=email]')?.value.trim();
+  toast(email ? `A password reset link would be sent to ${email}. (Prototype: no email is sent.)` : 'Enter your email above, then tap "Forgot password?" again.');
+}
+function logout() { db.session = null; save(); authMode = 'login'; render(); }
+
+/* ---------- 2. dashboard ---------- */
+function renderDashboard() {
+  const u = me();
+  const first = u.name.replace(/^Dr\.?\s*/i, '').split(' ')[0];
+  const chips = ['All', ...SPECIES];
+  return `
+  <section class="mb-5">
+    <p class="text-slate-500 font-semibold">Good to see you, ${esc(first)}</p>
+    <h1 class="text-2xl sm:text-3xl font-extrabold">What are you seeing today?</h1>
+  </section>
+  <section class="grid grid-cols-2 gap-3 mb-6">
+    <button onclick="go('log')" class="text-left rounded-3xl bg-brand text-white p-4 sm:p-6 hover:bg-brand-dark transition relative overflow-hidden">
+      <span class="grid place-items-center w-11 h-11 rounded-2xl bg-white/15 mb-3"><i data-lucide="clipboard-plus"></i></span>
+      <span class="block font-extrabold text-lg">Log a Case</span><span class="block text-sm text-brand-100">Add a case you handled</span>
+      <i data-lucide="stethoscope" class="absolute -right-3 -bottom-3 opacity-15" style="width:90px;height:90px"></i>
+    </button>
+    <button onclick="go('ask')" class="text-left rounded-3xl bg-white ring-1 ring-brand-100 p-4 sm:p-6 hover:bg-brand-50 transition relative overflow-hidden">
+      <span class="grid place-items-center w-11 h-11 rounded-2xl bg-brand-50 text-brand mb-3"><i data-lucide="sparkles"></i></span>
+      <span class="block font-extrabold text-lg">Ask VetRepo</span><span class="block text-sm text-slate-500">Find similar cases</span>
+      <i data-lucide="paw-print" class="absolute -right-3 -bottom-3 text-brand opacity-10" style="width:90px;height:90px"></i>
+    </button>
+  </section>
+  <section class="mb-4 space-y-3">
+    <div class="relative"><i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+      <input value="${esc(searchText)}" oninput="searchText=this.value;renderGrid()" class="${inputCls} pl-10 py-3" placeholder="Search cases, signs, diagnoses, drugs..."></div>
+    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+      ${chips.map(s => `<button onclick="filterSpecies='${s}';render()" class="shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold ring-1 transition ${filterSpecies === s ? 'bg-brand text-white ring-brand' : 'bg-white text-slate-600 ring-slate-200 hover:ring-brand'}">${s === 'All' ? '' : `<i data-lucide="${speciesIcon(s)}"></i>`}${s}</button>`).join('')}
+    </div>
+  </section>
+  <div class="flex items-center justify-between mb-3"><h2 class="font-extrabold text-lg">Case repository</h2><span id="caseCount" class="text-sm text-slate-500"></span></div>
+  <section id="grid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></section>`;
+}
+function caseText(c) {
+  return [c.caseName, c.animalName, c.species, c.breed, c.complaint, c.history, c.mm, c.ectoparasites, c.tests, c.tentative, c.differentials, c.outcome, ...(c.treatments || []).map(t => t.drug)].join(' ').toLowerCase();
+}
+function renderGrid() {
+  const g = $('#grid'); if (!g) return;
+  const q = searchText.trim().toLowerCase();
+  const list = db.cases
+    .filter(c => filterSpecies === 'All' || c.species === filterSpecies)
+    .filter(c => !q || q.split(/\s+/).every(w => caseText(c).includes(w)))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  $('#caseCount').textContent = `${list.length} case${list.length === 1 ? '' : 's'}`;
+  g.innerHTML = list.length ? list.map(caseCard).join('') : `<div class="sm:col-span-2 lg:col-span-3">${emptyState('No cases found', 'Try another species or search term, or be the first to log a case like this.', `<button onclick="go('log')" class="${btnPrimary} mt-4"><i data-lucide="clipboard-plus"></i>Log a Case</button>`)}</div>`;
+  icons();
+}
+function caseCard(c) {
+  const owner = userById(c.ownerId);
+  return `<button onclick="go('case','${c.id}')" class="${card} text-left p-4 hover:shadow-md hover:-translate-y-0.5 transition flex flex-col gap-3">
+    <div class="flex items-start gap-3">
+      <span class="grid place-items-center w-11 h-11 shrink-0 rounded-2xl bg-brand-50 text-brand text-lg"><i data-lucide="${speciesIcon(c.species)}"></i></span>
+      <div class="min-w-0"><h3 class="font-extrabold leading-snug">${esc(c.caseName)}</h3>
+        <p class="text-xs text-slate-500 mt-0.5">${esc(c.animalName)} · ${esc(c.species)}${c.breed ? ' · ' + esc(c.breed) : ''}</p></div>
+    </div>
+    <div class="rounded-2xl bg-slate-50 px-3 py-2"><p class="text-[11px] uppercase tracking-wide font-bold text-slate-400">Tentative diagnosis</p><p class="font-bold text-sm">${esc(c.tentative || 'Not recorded')}</p></div>
+    <div class="flex items-center gap-2 flex-wrap">${outcomeBadge(c.outcome)}${c.sample ? '<span class="rounded-full px-2 py-0.5 text-[11px] font-bold bg-violet-50 text-violet-700">Sample</span>' : ''}<span class="ml-auto text-xs text-slate-400">${fmtDate(c.date || c.createdAt)}</span></div>
+    <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+      <span class="grid place-items-center w-7 h-7 rounded-full bg-slate-200 text-[11px] font-extrabold text-slate-700">${initials(owner.name)}</span>
+      <span class="text-sm font-bold truncate">${esc(owner.name)}</span><span class="ml-auto">${statusChip(owner.status)}</span>
+    </div>
+  </button>`;
+}
+
+/* ---------- 3. log a case ---------- */
+function lbl(text, req) { return `<span class="text-sm font-bold text-slate-700">${text}${req ? ' <span class="text-rose-500">*</span>' : ''}</span>`; }
+function inp(name, label, o = {}) {
+  return `<label class="block ${o.cls || ''}">${lbl(label, o.req)}<input name="${name}" type="${o.type || 'text'}" ${o.step ? `step="${o.step}"` : ''} ${o.req ? 'required' : ''} placeholder="${o.ph || ''}" value="${esc(o.value || '')}" data-label="${esc(label)}" onfocus="setActive(this)" class="${inputCls} mt-1"></label>`;
+}
+function ta(name, label, o = {}) {
+  return `<label class="block ${o.cls || ''}">${lbl(label, o.req)}<textarea name="${name}" rows="${o.rows || 3}" ${o.req ? 'required' : ''} placeholder="${o.ph || ''}" data-label="${esc(label)}" onfocus="setActive(this)" class="${inputCls} mt-1"></textarea></label>`;
+}
+function sel(name, label, opts, o = {}) {
+  return `<label class="block ${o.cls || ''}">${lbl(label, o.req)}<select name="${name}" ${o.req ? 'required' : ''} class="${inputCls} mt-1"><option value="">Select...</option>${opts.map(x => `<option ${o.value === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
+}
+function drugRow() {
+  return `<div class="drug-row grid grid-cols-2 sm:grid-cols-7 gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-100">
+    <input data-k="drug" data-label="Drug" onfocus="setActive(this)" placeholder="Drug name" class="${inputCls} col-span-2">
+    <input data-k="dose" data-label="Dose (mg/kg)" onfocus="setActive(this)" placeholder="Dose (mg/kg)" class="${inputCls}">
+    <select data-k="route" class="${inputCls}"><option value="">Route</option>${ROUTES.map(r => `<option>${r}</option>`).join('')}</select>
+    <input data-k="frequency" data-label="Frequency" onfocus="setActive(this)" placeholder="Frequency, e.g. q12h" class="${inputCls}">
+    <input data-k="duration" data-label="Duration" onfocus="setActive(this)" placeholder="Duration, e.g. 5 days" class="${inputCls}">
+    <button type="button" onclick="this.closest('.drug-row').remove()" class="${btnGhost} col-span-2 sm:col-span-1 text-rose-600" title="Remove drug"><i data-lucide="trash-2"></i><span class="sm:hidden">Remove</span></button>
+  </div>`;
+}
+function addDrug() { $('#drugs').insertAdjacentHTML('beforeend', drugRow()); icons(); }
+
+function renderLog() {
+  const u = me();
+  const today = new Date().toISOString().slice(0, 10);
+  return `
+  <div class="mb-5"><h1 class="text-2xl font-extrabold">Log a Case</h1><p class="text-slate-500 text-sm">Tap any field, then use the mic to dictate. Fields marked <span class="text-rose-500">*</span> are required.</p></div>
+  <form onsubmit="saveCase(event)" class="space-y-4">
+    <section class="${card} p-5">${sectionTitle('file-text', 'Case')}
+      ${inp('caseName', 'Case name', { req: true, ph: 'e.g. Anorexia and pale MM in a Boerboel' })}
+    </section>
+    <section class="${card} p-5">${sectionTitle('paw-print', 'Patient')}
+      <div class="grid sm:grid-cols-2 gap-3">
+        ${inp('animalName', 'Animal name', { ph: 'e.g. Rex' })}
+        ${sel('species', 'Species', SPECIES, { req: true })}
+        ${inp('breed', 'Breed', { ph: 'e.g. Boerboel' })}
+        ${inp('age', 'Age', { ph: 'e.g. 3 years' })}
+        ${sel('sex', 'Sex', ['Male', 'Female', 'Male (castrated)', 'Female (spayed)'])}
+        ${inp('weight', 'Weight (kg)', { type: 'number', step: '0.1', ph: 'e.g. 32' })}
+      </div>
+    </section>
+    <section class="${card} p-5">${sectionTitle('lock', 'Client and visit', 'The client name is private. Only you can see it.')}
+      <div class="grid sm:grid-cols-2 gap-3">
+        ${inp('clientName', 'Client name (private)', { ph: 'Never shown to other users' })}
+        ${inp('date', 'Date', { type: 'date', value: today })}
+        ${inp('state', 'State', { ph: 'e.g. Enugu' })}
+        ${inp('lga', 'LGA', { ph: 'e.g. Nsukka' })}
+      </div>
+    </section>
+    <section class="${card} p-5">${sectionTitle('message-square-text', 'Presentation')}
+      <div class="space-y-3">${ta('complaint', 'Primary complaint', { req: true, ph: 'What the client noticed' })}${ta('history', 'History', { ph: 'Duration, diet, vaccination, deworming, housing, previous treatment...' })}</div>
+    </section>
+    <section class="${card} p-5">${sectionTitle('stethoscope', 'Clinical parameters')}
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        ${inp('temp', 'Temp (°C)', { type: 'number', step: '0.1', ph: '38.5' })}
+        ${inp('hr', 'Heart rate (bpm)', { type: 'number', ph: '100' })}
+        ${inp('pulse', 'Pulse rate (/min)', { type: 'number', ph: '100' })}
+        ${inp('rr', 'Resp. rate (/min)', { type: 'number', ph: '24' })}
+        ${sel('mm', 'Mucous membrane', MM, { cls: 'col-span-2' })}
+        ${inp('crt', 'CRT', { ph: '< 2 s' })}
+        ${inp('hydration', 'Hydration', { ph: 'e.g. 5% dehydrated' })}
+      </div>
+      <div class="mt-3">${inp('ectoparasites', 'Ectoparasites', { ph: 'Type "None" or name them, e.g. ticks, fleas, lice' })}</div>
+    </section>
+    <section class="${card} p-5">${sectionTitle('microscope', 'Tests and diagnosis')}
+      <div class="space-y-3">
+        ${ta('tests', 'Tests carried out and results', { ph: 'e.g. Thin blood smear: Babesia seen. PCV 18%.' })}
+        ${inp('tentative', 'Tentative diagnosis', { req: true, ph: 'e.g. Canine babesiosis' })}
+        ${ta('differentials', 'Differential diagnoses', { rows: 2, ph: 'Separate with commas' })}
+      </div>
+    </section>
+    <section class="${card} p-5">${sectionTitle('pill', 'Treatment', 'Dose per kg, route, frequency and duration')}
+      <div id="drugs" class="space-y-2">${drugRow()}</div>
+      <button type="button" onclick="addDrug()" class="${btnGhost} mt-3"><i data-lucide="plus"></i>Add drug</button>
+    </section>
+    <section class="${card} p-5 ring-2 ring-brand-100">${sectionTitle('heart-pulse', 'Outcome', 'Required: how did the patient do?')}
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        ${OUTCOMES.map((o, i) => `<label class="cursor-pointer"><input type="radio" name="outcome" value="${o}" ${i === 0 ? 'required' : ''} class="peer sr-only"><span class="block text-center rounded-xl px-2 py-2.5 text-sm font-bold ring-1 ring-slate-200 peer-checked:bg-brand peer-checked:text-white peer-checked:ring-brand">${o}</span></label>`).join('')}
+      </div>
+      <div class="mt-3">${ta('outcomeNotes', 'Outcome notes', { rows: 2, ph: 'Recheck findings, days to recovery, follow-up...' })}</div>
+    </section>
+    <section class="rounded-2xl bg-brand-50 px-4 py-3 text-sm flex items-center gap-2"><i data-lucide="badge-check" class="text-brand"></i>Logged by <b>${esc(u.name)}</b> ${statusChip(u.status)}</section>
+
+    <div class="sticky bottom-3 z-20">
+      <div class="${card} shadow-lg p-2.5 flex items-center gap-2">
+        <button type="button" id="formMic" onclick="dictateForm(this)" class="grid place-items-center w-12 h-12 shrink-0 rounded-2xl bg-brand-50 text-brand text-xl" title="Dictate into the selected field"><i data-lucide="mic"></i></button>
+        <p class="text-xs text-slate-500 leading-tight flex-1 min-w-0"><span class="block font-bold text-slate-700">Voice input</span><span id="activeLabel" class="block truncate">Tap a field, then the mic</span></p>
+        <button class="${btnPrimary}"><i data-lucide="save"></i>Save case</button>
+      </div>
+    </div>
+  </form>`;
+}
+function setActive(el) {
+  activeField = el;
+  const l = $('#activeLabel');
+  if (l) l.textContent = 'Dictating into: ' + (el.dataset.label || el.placeholder || 'field');
+}
+function saveCase(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const g = (k) => (f.get(k) || '').toString().trim();
+  const treatments = [...document.querySelectorAll('.drug-row')].map(r => {
+    const o = {}; r.querySelectorAll('[data-k]').forEach(i => o[i.dataset.k] = i.value.trim()); return o;
+  }).filter(t => t.drug);
+  const c = {
+    id: uid(), ownerId: me().id, createdAt: new Date().toISOString(), comments: [],
+    caseName: g('caseName'), animalName: g('animalName'), species: g('species'), breed: g('breed'), age: g('age'), sex: g('sex'), weight: g('weight'),
+    clientName: g('clientName'), date: g('date'), state: g('state'), lga: g('lga'),
+    complaint: g('complaint'), history: g('history'),
+    temp: g('temp'), hr: g('hr'), pulse: g('pulse'), rr: g('rr'), mm: g('mm'), crt: g('crt'), hydration: g('hydration'),
+    ectoparasites: g('ectoparasites') || 'None',
+    tests: g('tests'), tentative: g('tentative'), differentials: g('differentials'),
+    treatments, outcome: g('outcome'), outcomeNotes: g('outcomeNotes')
+  };
+  db.cases.push(c); save();
+  toast('Case saved to VetRepo. Thank you!');
+  go('case', c.id);
+}
+
+/* ---------- voice (Web Speech API) ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function listen(btn, onText) {
+  if (!SR) { toast('Voice input is not supported in this browser. Try Chrome on Android or desktop.'); return; }
+  const r = new SR();
+  r.lang = 'en-NG'; r.interimResults = false; r.maxAlternatives = 1;
+  r.onresult = (ev) => onText(ev.results[0][0].transcript);
+  r.onerror = (ev) => toast(ev.error === 'not-allowed' ? 'Microphone permission was blocked.' : 'Could not hear that. Please try again.');
+  r.onend = () => btn.classList.remove('listening');
+  btn.classList.add('listening');
+  try { r.start(); } catch (err) { btn.classList.remove('listening'); }
+}
+function dictateForm(btn) {
+  if (!activeField) { toast('Tap a field first, then press the mic.'); return; }
+  const target = activeField;
+  listen(btn, (text) => {
+    if (target.type === 'number') {
+      const n = parseFloat(text.replace(',', '.').replace(/[^\d.]/g, ''));
+      if (!isNaN(n)) target.value = n; else toast('Heard "' + text + '" but expected a number.');
+    } else {
+      target.value = target.value ? target.value + ' ' + text : text;
+    }
+  });
+}
+
+/* ---------- 4. case detail ---------- */
+function row(label, val) {
+  return val ? `<div><dt class="text-[11px] uppercase tracking-wide font-bold text-slate-400">${label}</dt><dd class="font-semibold mt-0.5">${esc(val)}</dd></div>` : '';
+}
+function renderCase() {
+  const c = db.cases.find(x => x.id === viewArg);
+  if (!c) return emptyState('Case not found', 'It may have been removed.', `<button onclick="go('dashboard')" class="${btnPrimary} mt-4">Back to dashboard</button>`);
+  const owner = userById(c.ownerId);
+  const mine = c.ownerId === me().id;
+  const params = [['Temp', c.temp && c.temp + ' °C'], ['Heart rate', c.hr && c.hr + ' bpm'], ['Pulse', c.pulse && c.pulse + ' /min'], ['Resp. rate', c.rr && c.rr + ' /min'], ['Mucous membrane', c.mm], ['CRT', c.crt], ['Hydration', c.hydration], ['Ectoparasites', c.ectoparasites]].filter(p => p[1]);
+  return `
+  <button onclick="go('dashboard')" class="inline-flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-brand mb-3"><i data-lucide="arrow-left"></i>Back to cases</button>
+  <div class="grid lg:grid-cols-3 gap-4">
+    <div class="lg:col-span-2 space-y-4">
+      <section class="${card} p-5">
+        <div class="flex items-start gap-3">
+          <span class="grid place-items-center w-14 h-14 shrink-0 rounded-2xl bg-brand-50 text-brand text-2xl"><i data-lucide="${speciesIcon(c.species)}"></i></span>
+          <div class="min-w-0">
+            <h1 class="text-xl sm:text-2xl font-extrabold leading-tight">${esc(c.caseName)}</h1>
+            <div class="flex flex-wrap items-center gap-2 mt-2">${outcomeBadge(c.outcome)}${c.sample ? '<span class="rounded-full px-2 py-0.5 text-[11px] font-bold bg-violet-50 text-violet-700">Sample case</span>' : ''}<span class="text-xs text-slate-500">${fmtDate(c.date || c.createdAt)}${c.state ? ' · ' + esc([c.lga, c.state].filter(Boolean).join(', ')) : ''}</span></div>
+          </div>
+        </div>
+        ${mine && c.clientName ? `<p class="mt-4 text-sm rounded-xl bg-amber-50 text-amber-900 px-3 py-2 flex items-center gap-2"><i data-lucide="lock"></i>Client: <b>${esc(c.clientName)}</b> <span class="text-xs">(only you can see this)</span></p>` : ''}
+      </section>
+      <section class="${card} p-5">${sectionTitle('paw-print', 'Patient')}
+        <dl class="grid grid-cols-2 sm:grid-cols-3 gap-4">${row('Name', c.animalName)}${row('Species', c.species)}${row('Breed', c.breed)}${row('Age', c.age)}${row('Sex', c.sex)}${row('Weight', c.weight && c.weight + ' kg')}</dl>
+      </section>
+      <section class="${card} p-5">${sectionTitle('message-square-text', 'Presentation')}
+        <dl class="space-y-3">${row('Primary complaint', c.complaint)}${row('History', c.history)}</dl>
+      </section>
+      <section class="${card} p-5">${sectionTitle('stethoscope', 'Clinical parameters')}
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${params.map(([k, v]) => `<div class="rounded-2xl bg-slate-50 px-3 py-2.5"><p class="text-[11px] uppercase tracking-wide font-bold text-slate-400">${k}</p><p class="font-extrabold">${esc(v)}</p></div>`).join('') || '<p class="text-slate-500 text-sm">Not recorded</p>'}</div>
+      </section>
+      <section class="${card} p-5">${sectionTitle('microscope', 'Tests and diagnosis')}
+        <dl class="space-y-3">${row('Tests carried out', c.tests)}${row('Tentative diagnosis', c.tentative)}${row('Differential diagnoses', c.differentials)}</dl>
+      </section>
+      <section class="${card} p-5">${sectionTitle('pill', 'Treatment')}
+        ${(c.treatments || []).length ? `<div class="space-y-2">${c.treatments.map(t => `
+          <div class="rounded-2xl border border-slate-100 bg-slate-50 p-3">
+            <p class="font-extrabold">${esc(t.drug)}</p>
+            <p class="text-sm text-slate-600 mt-0.5">${[t.dose && t.dose + ' mg/kg', t.route, t.frequency, t.duration].filter(Boolean).map(esc).join(' · ') || 'No dosing details'}</p>
+          </div>`).join('')}</div>` : '<p class="text-slate-500 text-sm">No treatment recorded.</p>'}
+      </section>
+      <section class="${card} p-5 ring-2 ring-brand-100">${sectionTitle('heart-pulse', 'Outcome')}
+        <div class="flex items-center gap-2 mb-2">${outcomeBadge(c.outcome)}</div>${c.outcomeNotes ? `<p class="text-sm">${esc(c.outcomeNotes)}</p>` : ''}
+      </section>
+    </div>
+    <aside class="space-y-4">
+      <section class="${card} p-5">
+        <p class="text-[11px] uppercase tracking-wide font-bold text-slate-400 mb-2">Treated by</p>
+        <div class="flex items-center gap-3"><span class="grid place-items-center w-11 h-11 rounded-full bg-brand text-white font-extrabold">${initials(owner.name)}</span>
+          <div><p class="font-extrabold">${esc(owner.name)}</p>${statusChip(owner.status)}</div></div>
+        ${mine ? '<p class="text-xs text-slate-500 mt-3">This is your case.</p>' : `<button onclick="messageVet('${owner.id}')" class="${btnPrimary} w-full mt-4"><i data-lucide="send"></i>Message this vet</button>`}
+      </section>
+      <section class="${card} p-5">
+        ${sectionTitle('messages-square', 'Comments', 'Seen something similar? Share what you did.')}
+        <div class="space-y-3 mb-3">${(c.comments || []).length ? c.comments.map(cm => { const a = userById(cm.userId); return `
+          <div class="rounded-2xl bg-slate-50 p-3"><div class="flex items-center gap-2 mb-1"><span class="font-bold text-sm">${esc(a.name)}</span><span class="text-[11px] text-slate-400 ml-auto">${fmtTime(cm.at)}</span></div>
+          <p class="text-sm">${esc(cm.text)}</p><div class="mt-1.5">${statusChip(a.status)}</div></div>`; }).join('') : '<p class="text-sm text-slate-500">No comments yet. Be the first.</p>'}</div>
+        <form onsubmit="addComment(event,'${c.id}')" class="space-y-2">
+          <textarea name="text" rows="3" required class="${inputCls}" placeholder="I saw something similar and did..."></textarea>
+          <button class="${btnPrimary} w-full"><i data-lucide="message-circle-plus"></i>Post comment</button>
+        </form>
+      </section>
+    </aside>
+  </div>`;
+}
+function addComment(e, caseId) {
+  e.preventDefault();
+  const text = new FormData(e.target).get('text').trim(); if (!text) return;
+  const c = db.cases.find(x => x.id === caseId);
+  c.comments = c.comments || [];
+  c.comments.push({ id: uid(), userId: me().id, text, at: new Date().toISOString() });
+  save(); render(); toast('Comment posted.');
+}
+function messageVet(id) { chatWith = id; go('messages'); }
+
+/* ---------- 5. Ask VetRepo (searches ONLY saved cases) ---------- */
+const STOP = new Set('a an the and or but with without of in on for to is are was were has have had it its my i we our this that these those seen seeing see saw case cases similar any anyone patient animal show me what how signs sign there old year years month months week weeks day days yr yrs kg very also not from at by be been which who did do does can you your presenting presented presents present please about like some has had got get having noticed notice showing shows'.split(' '));
+const SPECIES_WORDS = {
+  dog: 'Dog', dogs: 'Dog', canine: 'Dog', puppy: 'Dog', pup: 'Dog', bitch: 'Dog',
+  cat: 'Cat', cats: 'Cat', feline: 'Cat', kitten: 'Cat', queen: 'Cat', tom: 'Cat',
+  goat: 'Goat', goats: 'Goat', caprine: 'Goat', doe: 'Goat', buck: 'Goat',
+  sheep: 'Sheep', ovine: 'Sheep', lamb: 'Sheep', ewe: 'Sheep', ram: 'Sheep',
+  cattle: 'Cattle', cow: 'Cattle', cows: 'Cattle', bovine: 'Cattle', calf: 'Cattle', bull: 'Cattle', heifer: 'Cattle',
+  pig: 'Pig', pigs: 'Pig', porcine: 'Pig', piglet: 'Pig', sow: 'Pig', boar: 'Pig',
+  rabbit: 'Rabbit', rabbits: 'Rabbit', bunny: 'Rabbit',
+  chicken: 'Poultry', chickens: 'Poultry', poultry: 'Poultry', bird: 'Poultry', birds: 'Poultry', broiler: 'Poultry', broilers: 'Poultry', layer: 'Poultry', layers: 'Poultry', turkey: 'Poultry'
+};
+const SYN = {
+  anorexic: 'anorexia', inappetence: 'anorexia', appetite: 'anorexia', eating: 'anorexia',
+  anaemia: 'pale', anemia: 'pale', anaemic: 'pale', anemic: 'pale', pallor: 'pale',
+  pyrexia: 'fever', febrile: 'fever', pyrexic: 'fever', hyperthermia: 'fever', hot: 'fever',
+  diarrhea: 'diarrhoea', scour: 'diarrhoea', scours: 'diarrhoea', loose: 'diarrhoea',
+  tick: 'tick', ticks: 'tick', flea: 'flea', fleas: 'flea', jaundice: 'icteric', yellow: 'icteric',
+  sneeze: 'sneez', sneezing: 'sneez', sneezes: 'sneez', weak: 'weakness', lethargic: 'lethargy', dull: 'lethargy',
+  oedema: 'jaw', edema: 'jaw', submandibular: 'jaw', thin: 'weight', emaciated: 'weight', emaciation: 'weight'
+};
+function norm(w) {
+  w = w.toLowerCase().replace(/[^a-z0-9.]/g, '');
+  if (SYN[w]) return SYN[w];
+  if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+  return w;
+}
+function caseTokens(c) {
+  const text = caseText(c) + ' ' + (c.outcomeNotes || '');
+  const toks = new Set(text.split(/[^a-z0-9.]+/).filter(Boolean).map(norm));
+  const t = parseFloat(c.temp);
+  if (!isNaN(t) && t >= 39.5) toks.add('fever');
+  if ((c.mm || '').toLowerCase().includes('pale')) toks.add('pale');
+  return toks;
+}
+function searchCases(query) {
+  const raw = query.toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  let qSpecies = null;
+  const terms = new Set();
+  raw.forEach(w => {
+    const clean = w.replace(/[^a-z0-9.]/g, '');
+    if (SPECIES_WORDS[clean]) { qSpecies = SPECIES_WORDS[clean]; return; }
+    const num = parseFloat(clean);
+    if (!isNaN(num) && num >= 39.5 && num <= 43) { terms.add('fever'); return; }
+    if (!clean || STOP.has(clean) || /^\d/.test(clean)) return;
+    terms.add(norm(clean));
+  });
+  const results = db.cases.map(c => {
+    const toks = caseTokens(c);
+    const diag = (c.tentative + ' ' + c.differentials).toLowerCase();
+    let score = 0; const matched = [];
+    terms.forEach(term => {
+      if (term.length < 3) return;
+      const hit = toks.has(term) || (term.length >= 5 && [...toks].some(t => t.startsWith(term.slice(0, 5))));
+      if (hit) { score += diag.includes(term.slice(0, 5)) ? 2 : 1; matched.push(term); }
+    });
+    if (qSpecies) { if (c.species === qSpecies) { score += 2; matched.unshift(c.species.toLowerCase()); } else score -= 2; }
+    return { c, score, matched };
+  }).filter(r => r.score >= 2 && r.matched.some(m => !qSpecies || m !== qSpecies.toLowerCase()))
+    .sort((a, b) => b.score - a.score).slice(0, 5);
+  return results;
+}
+function renderAsk() {
+  return `
+  <div class="mb-4 flex items-center gap-3">
+    <span class="grid place-items-center w-11 h-11 rounded-2xl bg-brand text-white"><i data-lucide="sparkles"></i></span>
+    <div><h1 class="text-2xl font-extrabold leading-tight">Ask VetRepo</h1><p class="text-sm text-slate-500">Answers come only from cases logged in VetRepo.</p></div>
+  </div>
+  <div id="askLog" class="space-y-4 mb-4">
+    <div class="flex gap-2 fade-in"><span class="shrink-0">${logoSvg(30)}</span>
+      <div class="${card} rounded-tl-md p-4 text-sm max-w-xl">Describe what you're seeing: species, signs and parameters. For example: <i>"Dog, pale mucous membranes, 40.5, ticks, not eating"</i>. I'll show you logged cases that presented the same way, what was done, and who treated them.</div>
+    </div>
+    ${askLog.map(askBubble).join('')}
+  </div>
+  <form onsubmit="askSend(event)" class="sticky bottom-3 z-20">
+    <div class="${card} shadow-lg p-2 flex items-end gap-2">
+      <button type="button" onclick="askMic(this)" class="grid place-items-center w-12 h-12 shrink-0 rounded-2xl bg-brand-50 text-brand text-xl" title="Speak"><i data-lucide="mic"></i></button>
+      <textarea id="askInput" rows="1" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,120)+'px'" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();askSend(event)}" class="flex-1 resize-none border-0 bg-transparent px-2 py-3 text-[15px] focus:outline-none placeholder:text-slate-400" placeholder="Describe the signs you're seeing..."></textarea>
+      <button class="grid place-items-center w-12 h-12 shrink-0 rounded-2xl bg-brand text-white text-xl hover:bg-brand-dark" title="Send"><i data-lucide="send"></i></button>
+    </div>
+  </form>`;
+}
+function askBubble(m) {
+  if (m.role === 'user') return `<div class="flex justify-end fade-in"><div class="rounded-3xl rounded-tr-md bg-brand text-white px-4 py-3 text-sm max-w-xl">${esc(m.text)}</div></div>`;
+//   const res = m.results;
+  return `<div class="flex gap-2 fade-in"><span class="shrink-0">${logoSvg(30)}</span>
+    <div class="space-y-2 max-w-2xl w-full">
+      ${res.length ? `
+        <div class="${card} rounded-tl-md p-4 text-sm">I found <b>${res.length}</b> logged case${res.length === 1 ? '' : 's'} with similar signs. This is what was recorded. Read the full file and use your own clinical judgement.</div>
+        ${res.map(({ c, matched }) => { const o = userById(c.ownerId); return `
+        <div class="${card} p-4">
+          <div class="flex items-start gap-3"><span class="grid place-items-center w-10 h-10 shrink-0 rounded-xl bg-brand-50 text-brand"><i data-lucide="${speciesIcon(c.species)}"></i></span>
+            <div class="min-w-0 flex-1"><p class="font-extrabold leading-snug">${esc(c.caseName)}</p><p class="text-xs text-slate-500">${esc(c.species)} · Tentative: <b>${esc(c.tentative)}</b></p></div>${outcomeBadge(c.outcome)}</div>
+          <p class="text-sm mt-2"><span class="font-bold">Treatment:</span> ${(c.treatments || []).map(t => esc(t.drug) + (t.dose ? ` ${esc(t.dose)} mg/kg` : '') + (t.route ? ` ${esc(t.route)}` : '')).join('; ') || 'Not recorded'}</p>
+          <div class="flex flex-wrap gap-1 mt-2"><span class="text-xs text-slate-500 mr-1">Matched:</span>${[...new Set(matched)].map(t => `<span class="rounded-full bg-brand-50 text-brand-dark text-xs font-bold px-2 py-0.5">${esc(t)}</span>`).join('')}</div>
+          <div class="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100"><span class="text-xs text-slate-500">Treated by <b class="text-slate-700">${esc(o.name)}</b></span>
+            <button onclick="go('case','${c.id}')" class="ml-auto text-sm font-bold text-brand inline-flex items-center gap-1">Open case<i data-lucide="arrow-right"></i></button></div>
+        </div>`; }).join('')}` : `
+        <div class="${card} rounded-tl-md p-4 text-sm"><p class="font-extrabold">No similar cases in VetRepo yet.</p>
+          <p class="text-slate-500 mt-1">I only answer from logged cases, so I won't guess. Try describing different signs, or ask colleagues on the Community board.</p>
+          <button onclick="go('community')" class="${btnGhost} mt-3 text-sm"><i data-lucide="users"></i>Post to Community</button></div>`}
+    </div></div>`;
+}
+function askSend(e) {
+  e.preventDefault();
+  const inpEl = $('#askInput'); const text = inpEl.value.trim(); if (!text) return;
+  askLog.push({ role: 'user', text });
+  askLog.push({ role: 'bot', results: searchCases(text) });
+  render();
+}
+function askMic(btn) {
+  listen(btn, (t) => { const i = $('#askInput'); i.value = (i.value ? i.value + ' ' : '') + t; i.focus(); });
+}
+function scrollAsk() { const l = $('#askLog'); if (askLog.length && l) l.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+
+/* ---------- 6. community ---------- */
+function renderCommunity() {
+  const posts = [...db.posts].sort((a, b) => new Date(b.at) - new Date(a.at));
+  return `
+  <div class="mb-5"><h1 class="text-2xl font-extrabold">Community</h1><p class="text-slate-500 text-sm">Got a case that isn't in VetRepo yet? Ask colleagues here.</p></div>
+  <div class="grid lg:grid-cols-3 gap-4">
+    <section class="${card} p-5 lg:order-2 h-fit">
+      ${sectionTitle('pen-line', 'Ask the community')}
+      <form onsubmit="addPost(event)" class="space-y-3">
+        ${inp('title', 'Title', { req: true, ph: 'e.g. Twisted necks in a backyard flock' })}
+        ${sel('species', 'Species', SPECIES, { req: true })}
+        <label class="block">${lbl('Signs and details', true)}<textarea name="body" rows="4" required class="${inputCls} mt-1" placeholder="Signs, parameters, what you've tried..."></textarea></label>
+        <button class="${btnPrimary} w-full"><i data-lucide="send"></i>Post</button>
+      </form>
+    </section>
+    <section class="lg:col-span-2 lg:order-1 space-y-4">
+      ${posts.length ? posts.map(p => { const a = userById(p.userId); const open = openReplies[p.id]; return `
+      <article class="${card} p-5">
+        <div class="flex items-start gap-3">
+          <span class="grid place-items-center w-10 h-10 shrink-0 rounded-xl bg-brand-50 text-brand"><i data-lucide="${speciesIcon(p.species)}"></i></span>
+          <div class="min-w-0"><h3 class="font-extrabold leading-snug">${esc(p.title)}</h3><p class="text-xs text-slate-500">${esc(a.name)} · ${esc(a.status)} · ${fmtTime(p.at)}</p></div>
+        </div>
+        <p class="text-sm mt-3 whitespace-pre-line">${esc(p.body)}</p>
+        <div class="mt-4 space-y-2">${p.replies.map(r => { const ra = userById(r.userId); return `
+          <div class="rounded-2xl bg-slate-50 p-3 ml-4 border-l-4 border-brand-100"><p class="text-xs font-bold">${esc(ra.name)} <span class="font-normal text-slate-400">· ${fmtTime(r.at)}</span></p><p class="text-sm mt-1">${esc(r.text)}</p></div>`; }).join('')}</div>
+        ${open ? `<form onsubmit="addReply(event,'${p.id}')" class="mt-3 flex gap-2"><input name="text" required class="${inputCls}" placeholder="Write a reply..."><button class="${btnPrimary}"><i data-lucide="send"></i></button></form>`
+          : `<button onclick="openReplies['${p.id}']=true;render()" class="mt-3 text-sm font-bold text-brand inline-flex items-center gap-1"><i data-lucide="reply"></i>Reply (${p.replies.length})</button>`}
+      </article>`; }).join('') : emptyState('No posts yet', 'Start the first discussion.')}
+    </section>
+  </div>`;
+}
+function addPost(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  db.posts.push({ id: uid(), userId: me().id, title: f.get('title').trim(), species: f.get('species'), body: f.get('body').trim(), at: new Date().toISOString(), replies: [] });
+  save(); render(); toast('Posted to the community.');
+}
+function addReply(e, postId) {
+  e.preventDefault();
+  const text = new FormData(e.target).get('text').trim(); if (!text) return;
+  db.posts.find(p => p.id === postId).replies.push({ id: uid(), userId: me().id, text, at: new Date().toISOString() });
+  save(); render();
+}
+
+/* ---------- 7. messages ---------- */
+function renderMessages() {
+  const u = me();
+  const others = db.users.filter(x => x.id !== u.id);
+  const convo = (id) => db.messages.filter(m => (m.from === u.id && m.to === id) || (m.from === id && m.to === u.id)).sort((a, b) => new Date(a.at) - new Date(b.at));
+  const sorted = others.map(o => ({ o, last: convo(o.id).at(-1) })).sort((a, b) => (b.last ? new Date(b.last.at) : 0) - (a.last ? new Date(a.last.at) : 0));
+  const list = `<div class="${card} p-2 ${chatWith ? 'hidden md:block' : ''}">
+    <p class="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wide text-slate-400">Vets</p>
+    ${sorted.map(({ o, last }) => `<button onclick="chatWith='${o.id}';render()" class="w-full text-left flex items-center gap-3 rounded-2xl p-3 hover:bg-slate-50 ${chatWith === o.id ? 'bg-brand-50' : ''}">
+      <span class="grid place-items-center w-10 h-10 shrink-0 rounded-full bg-brand text-white text-sm font-extrabold">${initials(o.name)}</span>
+      <span class="min-w-0 flex-1"><span class="block font-bold text-sm truncate">${esc(o.name)}</span><span class="block text-xs text-slate-500 truncate">${last ? esc(last.text) : esc(o.status)}</span></span></button>`).join('')}
+  </div>`;
+  let thread = '';
+  if (chatWith) {
+    const o = userById(chatWith);
+    const msgs = convo(chatWith);
+    thread = `<div class="${card} md:col-span-2 flex flex-col h-[70vh]">
+      <div class="flex items-center gap-3 p-3 border-b border-slate-100">
+        <button onclick="chatWith=null;render()" class="md:hidden grid place-items-center w-9 h-9 rounded-xl hover:bg-slate-50"><i data-lucide="arrow-left"></i></button>
+        <span class="grid place-items-center w-10 h-10 rounded-full bg-brand text-white text-sm font-extrabold">${initials(o.name)}</span>
+        <div><p class="font-extrabold leading-tight">${esc(o.name)}</p>${statusChip(o.status)}</div>
+      </div>
+      <div id="thread" class="flex-1 overflow-y-auto p-4 space-y-2 bg-slate-50/50">
+        ${msgs.length ? msgs.map(m => `<div class="flex ${m.from === u.id ? 'justify-end' : ''}"><div class="max-w-[80%] rounded-2xl px-3.5 py-2 text-sm ${m.from === u.id ? 'bg-brand text-white rounded-br-md' : 'bg-white ring-1 ring-slate-100 rounded-bl-md'}">${esc(m.text)}<p class="text-[10px] mt-1 ${m.from === u.id ? 'text-brand-100' : 'text-slate-400'}">${fmtTime(m.at)}</p></div></div>`).join('')
+          : `<div class="h-full grid place-items-center text-center text-sm text-slate-500"><div>${pawTrail()}<p class="mt-2">No messages yet. Say hello and ask about the case.</p></div></div>`}
+      </div>
+      <form onsubmit="sendMsg(event)" class="p-3 border-t border-slate-100 flex gap-2"><input name="text" required autocomplete="off" class="${inputCls}" placeholder="Write a message..."><button class="${btnPrimary}"><i data-lucide="send"></i></button></form>
+    </div>`;
+  } else {
+    thread = `<div class="hidden md:grid md:col-span-2 ${card} place-items-center p-10 text-center"><div>${pawTrail()}<p class="font-extrabold mt-2">Choose a vet to message</p><p class="text-sm text-slate-500">Ask about a case they treated or share a suggestion.</p></div></div>`;
+  }
+  return `<div class="mb-5"><h1 class="text-2xl font-extrabold">Messages</h1><p class="text-slate-500 text-sm">Private messages between vets on VetRepo.</p></div>
+    <div class="grid md:grid-cols-3 gap-4">${list}${thread}</div>`;
+}
+function sendMsg(e) {
+  e.preventDefault();
+  const text = new FormData(e.target).get('text').trim(); if (!text) return;
+  db.messages.push({ id: uid(), from: me().id, to: chatWith, text, at: new Date().toISOString() });
+  save(); render();
+  const i = document.querySelector('#thread + form input'); if (i) i.focus();
+}
+
+/* ---------- profile ---------- */
+function renderProfile() {
+  const u = me();
+  const mine = db.cases.filter(c => c.ownerId === u.id).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const comments = db.cases.reduce((n, c) => n + (c.comments || []).filter(x => x.userId === u.id).length, 0);
+  return `
+  <section class="${card} p-6 mb-4 relative overflow-hidden">
+    <i data-lucide="paw-print" class="absolute -right-6 -top-6 text-brand opacity-5" style="width:160px;height:160px"></i>
+    <div class="flex items-center gap-4">
+      <span class="grid place-items-center w-16 h-16 rounded-full bg-brand text-white text-xl font-extrabold">${initials(u.name)}</span>
+      <div><h1 class="text-xl font-extrabold">${esc(u.name)}</h1><p class="text-sm text-slate-500">${esc(u.email)}</p><div class="flex flex-wrap gap-2 mt-1">${statusChip(u.status)}<span class="rounded-full px-2 py-0.5 text-[11px] font-bold bg-slate-100 text-slate-600">Reg: ${esc(u.reg)}</span></div></div>
+    </div>
+    <div class="grid grid-cols-2 gap-3 mt-5">
+      <div class="rounded-2xl bg-brand-50 p-3"><p class="text-2xl font-extrabold text-brand">${mine.length}</p><p class="text-xs font-bold text-slate-500">Cases logged</p></div>
+      <div class="rounded-2xl bg-brand-50 p-3"><p class="text-2xl font-extrabold text-brand">${comments}</p><p class="text-xs font-bold text-slate-500">Comments</p></div>
+    </div>
+    <div class="flex flex-wrap gap-2 mt-5">
+      <button onclick="logout()" class="${btnGhost}"><i data-lucide="log-out"></i>Log out</button>
+      <button onclick="resetDemo()" class="${btnGhost} text-rose-600"><i data-lucide="rotate-ccw"></i>Reset demo data</button>
+    </div>
+  </section>
+  <h2 class="font-extrabold text-lg mb-3">My cases</h2>
+  ${mine.length ? `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">${mine.map(caseCard).join('')}</div>` : emptyState('No cases yet', 'Cases you log will appear here.', `<button onclick="go('log')" class="${btnPrimary} mt-4"><i data-lucide="clipboard-plus"></i>Log your first case</button>`)}`;
+}
+function resetDemo() {
+  db = seed(); save(); askLog = []; chatWith = null; authMode = 'login'; render();
+  toast('Demo data reset.');
+}
+
+render();
+</script>
+</body>
+</html>
